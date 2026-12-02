@@ -6,6 +6,7 @@ import { exportarCSV, handleImport } from "./io/csv.js";
 import { exportarJSON, handleImportJSON } from "./io/json.js";
 import { abrirLogros } from "./logros.js";
 import { openCalcModal, recalcMcResult } from "./modals/calc.js";
+import { abrirSelectorCartera } from "./modals/cartera.js";
 import { openChangelog } from "./modals/changelog.js";
 import { bindEntradaErrores, openEntryModal, recalcMETotal, saveEntry } from "./modals/entrada.js";
 import { openObjetivosModal, refreshObjSaveBtn, saveObjetivo } from "./modals/objetivos.js";
@@ -97,12 +98,18 @@ export function bindGlobals() {
   $("#drawerOverlay").onclick    = closeDrawer;
 
   // Barra inferior (el + lo asigna render(); Cierre y Más usan #btnCierre y #btnDrawer)
+  // Desde otra vista vuelve al último Total/producto; ya en uno, lleva al Total
+  // (un toque, como volver al inicio de una pestaña)
   $("#navCartera").onclick  = () => {
-    const t = state.ultimaCartera;
+    const enCartera = state.tab === "total" || state.productos.some(p => p.id === state.tab);
+    const t = enCartera ? "total" : state.ultimaCartera;
     state.tab = t === "total" || state.productos.some(p => p.id === t) ? t : "total";
     closeDrawer();
     render();
+    if (enCartera) window.scrollTo(0, 0);
   };
+  // Título de la cabecera ("Total ⌄", "Bitcoin ⌄"): abre el selector de cartera
+  $("#tabSel").onclick = abrirSelectorCartera;
   $("#navAnalisis").onclick = () => { closeDrawer(); $("#modalAnalisis").classList.add("open"); };
   // Elegir una vista en la hoja Análisis la cierra (cada botón conserva su onclick)
   $$("#modalAnalisis .drawer-item").forEach(b =>

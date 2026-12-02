@@ -84,9 +84,9 @@ body { overflow-x: hidden; }
 .wrap { position: relative; z-index: 1; }
 
 /* ── Header ─────────────────────────────────────────────────────────────── */
-/* Como "Cartera · Efectivo" de Trade Republic: las pestañas son títulos grandes en negrita,
-   la activa en el color del producto y el resto en gris, sin subrayado ni línea inferior.
-   "Mi Cartera" (marca) solo en pantallas anchas. */
+/* Cabecera: título con el Total o el producto que se ve ("Bitcoin ⌄"), que abre el selector
+   de cartera (hoja #modalCartera); debajo, una barra corta en su color. Solo texto, sin gráficos
+   ni otras visualizaciones (CLAUDE.md). "Mi Cartera" (marca) solo en pantallas anchas. */
 header {
   position: sticky; top: 0; z-index: 10;
   display: flex; flex-wrap: wrap; align-items: center;
@@ -95,25 +95,35 @@ header {
 }
 .brand { flex: 1; padding: 14px 0 0; }
 .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; color: var(--dim); }
-.tabs {
-  flex: 0 0 calc(100% + 40px); display: flex; gap: 20px;
-  overflow-x: auto; scrollbar-width: none;
-  margin: 0 -20px; padding: 0 20px;
+.tab-sel-wrap { flex: 0 0 100%; min-width: 0; padding: 6px 0 10px; }
+.tab-sel-wrap[hidden] { display: none; }
+.tab-sel {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 48px;
+  padding: 0; background: none; border: none; cursor: pointer; text-align: left;
+  color: var(--text); font-size: 26px; font-weight: 700; letter-spacing: -0.025em;
 }
-.tabs::-webkit-scrollbar { display: none; }
-/* Solo texto: sin gráficos ni otras visualizaciones en las pestañas (CLAUDE.md) */
-.tab {
-  background: none; border: none;
-  color: var(--darkest); min-height: 52px; padding: 10px 0 6px;
-  font-size: 24px; font-weight: 700; letter-spacing: -0.025em; white-space: nowrap;
-  cursor: pointer; transition: color .15s;
+.tab-sel-nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-sel-chev { flex-shrink: 0; color: var(--dim); margin-top: 3px; }
+/* Indicador en el color del producto (dorado en el Total), bajo el nombre sin la flecha */
+.tab-sel::after {
+  content: ""; position: absolute; left: 0; right: 28px; bottom: -2px;
+  height: 3px; border-radius: 3px; background: var(--accent);
 }
-.tab:hover { color: var(--mute); }
-.tab.active { color: var(--accent); }
-.tab[draggable="true"] { cursor: grab; }
-.tab[draggable="true"]:active { cursor: grabbing; }
-.tab.dragging { opacity: 0.3; }
-.tab.drag-over { color: var(--text); }
+
+/* Hoja del selector: filas como Posiciones; mantener pulsado o arrastrar reordena */
+.sel-lista .sel-fila {
+  width: calc(100% + 24px); margin: 0 -12px; padding: 10px 12px; border-radius: 16px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  transition: background .15s, opacity .15s;
+}
+@media (hover: hover) { .sel-lista .sel-fila:hover { background: var(--line); } }
+.sel-fila.dragging { opacity: 0.4; }
+.sel-fila.drag-over { background: var(--panel-b); }
+.sel-check { width: 24px; flex-shrink: 0; display: flex; justify-content: center; color: var(--text); }
+.sel-lista .sel-nuevo-ico { background: var(--panel-b); color: var(--text); font-size: 24px; font-weight: 400; }
+.sel-nota { margin-top: 10px; font-size: 13px; color: var(--dim); text-align: center; }
+.sel-nota:empty { display: none; }
 
 .actions { display: flex; align-items: center; gap: 10px; }
 .saved { font-size: 13px; color: var(--green); white-space: nowrap; }
@@ -863,9 +873,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
     padding-left: calc(16px + env(safe-area-inset-left, 0px));
     padding-right: calc(16px + env(safe-area-inset-right, 0px));
   }
-  /* En el móvil, como en Trade Republic, las pestañas grandes hacen de título: sin la marca encima */
+  /* En el móvil, como en Trade Republic, el título hace de cabecera: sin la marca encima */
   .brand { display: none; }
-  .tabs { flex-basis: calc(100% + 32px); margin: 0 -16px; padding: 4px 16px 0; gap: 18px; }
   .saved { display: none !important; } /* el toast confirma en móvil */
 
   /* En móvil no hay teclado físico: ocultamos la sección de atajos del drawer */
@@ -919,13 +928,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
 @media (min-width: 769px) and (max-width: 1024px) {
   main { padding-left: 20px; padding-right: 20px; }
 }
-/* Pantallas anchas: la cabecera (marca y pestañas) alineada con el contenido centrado */
+/* Pantallas anchas: la cabecera (marca y título) alineada con el contenido centrado */
 @media (min-width: 769px) {
   header { max-width: 760px; margin: 0 auto; }
 }
 @media (min-width: 1025px) {
   header { padding-left: 32px; padding-right: 32px; }
-  .tabs { flex-basis: calc(100% + 64px); margin: 0 -32px; padding: 0 32px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

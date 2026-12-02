@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Decisiones de producto (NO revertir)
 
-- **Sparklines en pestañas: descartados permanentemente.** Se probó un mini-gráfico de línea junto al nombre de cada tab y se retiró por decisión del usuario. **No volver a proponer, implementar ni sugerir sparklines (ni ninguna otra visualización) en las pestañas.** No debe existir función `sparkline()` ni la clase CSS `.tab .spark`.
+- **Sparklines en pestañas: descartados permanentemente.** Se probó un mini-gráfico de línea junto al nombre de cada tab y se retiró por decisión del usuario. **No volver a proponer, implementar ni sugerir sparklines (ni ninguna otra visualización) en las pestañas** ni en lo que las sustituye desde v1.18: el título de la cabecera (`#tabSel`) y las filas del selector de cartera (`#modalCartera`). No debe existir función `sparkline()` ni la clase CSS `.tab .spark`.
 
 ## Desarrollo
 
@@ -36,7 +36,7 @@ la app no funciona offline; si sobra uno inexistente, falla la instalación del 
 
 ## Arquitectura
 
-- **`index.html`** — estructura estática: pestañas, barra inferior `#bottomNav` (Cartera `#navCartera`, Cierre `#btnCierre`, + `#fabAddEntry`, Análisis `#navAnalisis`, Más `#btnDrawer`), hoja `#modalAnalisis` con las vistas internas, modales (`#modalPass`, `#modalEntrada`, `#modalProd`, `#modalObjetivos`, `#modalChangelog`, `#modalCalc`), drawer "Más" (entra por la derecha: productos, configuración, datos, novedades) y toasts. Incluye una cabecera **Content-Security-Policy** (`script-src` sin `'unsafe-inline'`; `connect-src` enumera las APIs de precios permitidas). Carga `js/main.js` como módulo.
+- **`index.html`** — estructura estática: cabecera con el título del Total/producto que se ve (`#tabSel`, abre el selector de cartera `#modalCartera`), barra inferior `#bottomNav` (Cartera `#navCartera`, Cierre `#btnCierre`, + `#fabAddEntry`, Análisis `#navAnalisis`, Más `#btnDrawer`), hoja `#modalAnalisis` con las vistas internas, modales (`#modalPass`, `#modalEntrada`, `#modalProd`, `#modalObjetivos`, `#modalChangelog`, `#modalCalc`), drawer "Más" (entra por la derecha: productos, configuración, datos, novedades) y toasts. Incluye una cabecera **Content-Security-Policy** (`script-src` sin `'unsafe-inline'`; `connect-src` enumera las APIs de precios permitidas). Carga `js/main.js` como módulo.
 - **`style.css`** — tema oscuro (negro puro, por defecto) y claro con variables CSS (`--bg`, `--sheet`, `--panel`, `--panel-b`, `--field-b`, `--text`, `--mute`, `--dim`, `--green`, `--red`, `--accent`…). El color de acento cambia por producto/vista activa. La clase `.light` en `<html>` activa el tema claro. En móvil los modales son hojas que suben desde abajo.
 - **`js/`** — toda la lógica, en módulos ES con `import`/`export` explícitos (sin build ni bundler).
 - **`sw.js`** — Service Worker. Assets propios: pre-caché por versión, servidos solo desde ella (no se mezclan versiones); sin `skipWaiting` en install: se activa al pulsar RECARGAR (mensaje `{tipo:"activar"}`). CDN/fuentes de `CACHEABLE_HOSTS`: stale-while-revalidate. Las APIs de precios pasan siempre a red (sin caché).
@@ -55,9 +55,9 @@ la app no funciona offline; si sobra uno inexistente, falla la instalación del 
 | `snapshots.js` | Snapshots en IndexedDB (máx. 20), recordatorio tras 7 días, toasts de copia/restaurar |
 | `precios.js` | CoinGecko (cripto), Twelve Data / Yahoo (ETFs) y precio manual; caché con TTL y negative-cache. `pedirYahoo(target, extraer)` recorre los proxies CORS; `pedirTwelveData(url, key)` manda la key en la cabecera `Authorization` (y en la URL solo si CORS lo impide); `precioSospechoso()` descarta precios no positivos o que saltan ×5 |
 | `charts.js` | `drawChartValor/Rent/TirComp/Proy/Peso/Histograma/Growth/Contribucion/AportPorAno/MonteCarlo`; todos crean el gráfico con `crearGrafico(clave, idCanvas, config)` |
-| `views/render.js` | `render()`, pestañas (`renderTabs`, drag & drop), color de acento |
+| `views/render.js` | `render()`, título de la cabecera (`renderCabecera`: oculto en análisis, configuración y cierre), color de acento |
 | `views/*.js` | Una vista por archivo: `producto` (tab de producto/Total, heatmap, tablas, KPIs), `resumen`, `proyeccion`, `fire`, `asignacion`, `diff`, `fiscal`, `benchmark`, `config`, `wrapped`, `cierre` (cierre de mes: todos los productos en una pantalla; borrador en `state.cierre`) |
-| `modals/*.js` | `entrada` (prellenado con el mes anterior, botón unidades × precio, errores junto al campo con `marcarError()`), `producto` (incluye búsqueda de tickers), `objetivos`, `changelog`, `calc` |
+| `modals/*.js` | `entrada` (prellenado con el mes anterior, botón unidades × precio, errores junto al campo con `marcarError()`), `producto` (incluye búsqueda de tickers), `objetivos`, `changelog`, `calc`, `cartera` (selector de cartera: hoja con el Total y los productos, valor y rentabilidad; mantener pulsado o arrastrar reordena los productos) |
 | `seguridad.js` | Activar/desactivar cifrado, cambiar passphrase, desbloqueo al arrancar |
 | `dialog.js` | Diálogos propios (encolados): `elegir(titulo, mensaje, opciones)`, `avisar(msg)` (en lugar de `alert`), `confirmar(msg, {titulo, si, peligro})` (en lugar de `confirm`); `avisoDeshacer(texto, fn)` para el toast DESHACER |
 | `version.js` | Registro del Service Worker y aviso "Nueva versión · RECARGAR" |
@@ -79,11 +79,13 @@ la app no funciona offline; si sobra uno inexistente, falla la instalación del 
 - Superficies (v1.18): tarjetas `--panel` (#1A1A1C) sin borde y con `--radio` (20 px); hojas `--sheet`; chips y botones
   de icono `--panel-b`; las líneas finas que quedan (tablas, filas de meses) con `--line`; campos rellenos (`--field`,
   borde `--field-b` del mismo color en oscuro). Chips de selección: grises y, el elegido, blanco con texto negro.
-- Cabecera: las pestañas son títulos grandes en negrita (24 px) como «Cartera · Efectivo» de Trade Republic, la activa
-  en el color de acento y el resto en gris, sin subrayado; la marca «Mi Cartera» solo en pantallas anchas.
+- Cabecera (v1.18, sin barra de pestañas): título en negrita (26 px) con el Total o el producto que se ve y ⌄, con una
+  barra corta de su color debajo; al tocarlo abre el selector de cartera. Solo en Total y productos (las demás vistas
+  tienen su título). «Cartera» de la barra inferior, estando ya en un producto, lleva al Total. La marca «Mi Cartera»
+  solo en pantallas anchas.
 - Barra inferior: cápsula flotante (`.bottom-nav`); lo que se coloca encima usa `--nav-ocupa` (alto + margen + zona segura).
 - Gráfico principal (`drawChartValor`): solo la línea, sin eje Y ni rejilla; «Este mes» y «Aportado» en `.hero-cards`.
-- Color del producto solo en la pestaña activa, la línea del gráfico, el botón principal y su círculo de iniciales
+- Color del producto solo en la barra bajo el título, la línea del gráfico, el botón principal y su círculo de iniciales
   (`iniciales()`). Verde/rojo solo para ganancia/pérdida (en Posiciones, con ▲ / ▼).
 - Botones y zonas táctiles ≥ 44 px; botones principales en pastilla (`.save-btn`, `.btn-accion`).
 - **Tema claro**: el acento se oscurece hasta 4,5:1 sobre blanco (`acento()` en `render.js`, `oscurecerHasta()` en
@@ -160,7 +162,7 @@ en `_saveQueue` (`enqueueWrite`); con `_locked` estas operaciones están bloquea
 
 ### Vistas (state.tab)
 
-Pestañas de producto + `total`, y vistas internas accesibles desde el drawer/atajos: `resumen`,
+Total y productos (selector de cartera), y vistas internas accesibles desde el drawer/atajos: `resumen`,
 `proyeccion` (P), `fire` (F), `asignacion` (A), `diff` (C, comparar snapshots), `fiscal` (T,
 simulador D-100), `benchmark` (B), `cierre` (cierre de mes) y `config`. Sus IDs están en `RESERVED_IDS` para que un producto importado no los use.
 
@@ -171,7 +173,7 @@ simulador D-100), `benchmark` (B), `cierre` (cierre de mes) y `config`. Sus IDs 
 - **Sin frameworks**: manipulación directa del DOM; los helpers `$()` y `$$()` son alias de `querySelector` / `querySelectorAll`.
 - **Persistencia asíncrona con cola**: `saveState()` encadena escrituras en IndexedDB vía `_saveQueue` (Promise chain) para evitar condiciones de carrera.
 - **Init async**: el IIFE de arranque es `async`, hace `await loadState()` antes de `render()`.
-- **Drag & drop de tabs**: `renderTabs()` asigna `draggable="true"` a los tabs de producto y llama a `bindTabDrag()`. Soporta HTML5 drag (escritorio) y touch events (móvil). El reorden modifica `state.productos` y persiste con `saveState()`.
+- **Reordenar productos**: en el selector de cartera (`js/modals/cartera.js`), las filas de producto llevan `draggable="true"`: HTML5 drag en escritorio y mantener pulsado (400 ms) + arrastrar en el móvil; un toque corto elige. El reorden modifica `state.productos`, persiste con `saveState()` y la hoja sigue abierta con el orden nuevo.
 
 ## KPIs calculados
 

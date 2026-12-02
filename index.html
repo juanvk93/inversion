@@ -36,7 +36,14 @@
 <div class="wrap">
   <header>
     <div class="brand"><h1>Mi Cartera</h1></div>
-    <nav class="tabs" id="tabs" aria-label="Productos"></nav>
+    <!-- Título con el Total o el producto que se ve; abre el selector de cartera (js/modals/cartera.js).
+         La barra de su color debajo marca qué se está viendo. Solo texto: sin gráficos (CLAUDE.md). -->
+    <div class="tab-sel-wrap" id="tabSelWrap" hidden>
+      <button class="tab-sel" id="tabSel" aria-haspopup="dialog" aria-controls="modalCartera" title="Cambiar de producto">
+        <span class="tab-sel-nombre" id="tabSelNombre">Total</span>
+        <svg class="tab-sel-chev" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </div>
     <div class="actions">
       <span class="saved" id="saved" style="display:none">✓ Guardado</span>
       <span class="save-error" id="saveError" style="display:none" title="">⚠ Error al guardar</span>
@@ -168,6 +175,18 @@
 </aside>
 
 <!-- Hoja "Análisis" (barra inferior): vistas internas. Los botones conservan sus ids (bindings.js) -->
+<!-- Selector de cartera: Total y productos (js/modals/cartera.js) -->
+<div class="modal-bg sheet-bg" id="modalCartera" role="dialog" aria-modal="true" aria-labelledby="carteraTitle">
+  <div class="modal sheet">
+    <div class="modal-head">
+      <h2 id="carteraTitle">Cartera</h2>
+      <button class="modal-close" data-close="modalCartera" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="lista sel-lista" id="selLista"></div>
+    <p class="sel-nota" id="selNota"></p>
+  </div>
+</div>
+
 <div class="modal-bg sheet-bg" id="modalAnalisis" role="dialog" aria-modal="true" aria-labelledby="anTitle">
   <div class="modal sheet">
     <div class="modal-head">
@@ -383,7 +402,8 @@
           <span class="cl-ver-date">Diciembre 2026</span>
         </div>
         <ul class="cl-items">
-          <li><strong>Más cerca de Trade Republic</strong>: pestañas como títulos grandes en negrita, tarjetas gris oscuro con esquinas más redondas y listas sin líneas entre filas.</li>
+          <li><strong>Más cerca de Trade Republic</strong>: tarjetas gris oscuro con esquinas más redondas y listas sin líneas entre filas.</li>
+          <li><strong>Selector de cartera</strong> en lugar de la barra de pestañas: arriba, el nombre de lo que ves («Total ⌄», «Bitcoin ⌄») con una barra de su color. Al tocarlo se abre una hoja con el Total y tus productos (valor y rentabilidad); manteniendo pulsado un producto se cambia el orden. «Cartera» en la barra inferior, estando en un producto, vuelve al Total.</li>
           <li><strong>Barra inferior flotante</strong>: una cápsula separada de los bordes, con el botón + en blanco.</li>
           <li><strong>Cabecera más limpia</strong>: el gráfico principal muestra solo la línea (el importe de cada mes sale al tocarlo) y «Este mes» y «Aportado» pasan a dos tarjetas debajo. En Posiciones, la rentabilidad lleva ▲ / ▼.</li>
           <li>Chips de selección en blanco cuando están elegidos, campos rellenos sin borde y escenarios y Monte Carlo en tarjetas neutras (el color del escenario, solo en su punto).</li>

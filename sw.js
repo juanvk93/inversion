@@ -6,7 +6,7 @@
    - CDN externos (Chart.js, Google Fonts): stale-while-revalidate, cacheados bajo
      demanda solo si la respuesta es correcta (ok, no opaca) */
 
-const CACHE = "cartera-v97";
+const CACHE = "cartera-v98";
 const ASSETS = [
   "./",
   "./index.html",
@@ -27,6 +27,7 @@ const ASSETS = [
   "./js/logros.js",
   "./js/main.js",
   "./js/modals/calc.js",
+  "./js/modals/cartera.js",
   "./js/modals/changelog.js",
   "./js/modals/entrada.js",
   "./js/modals/objetivos.js",

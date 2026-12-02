@@ -4,8 +4,8 @@ import { cargarTiposCambio } from "../divisas.js";
 import { checkLogros } from "../logros.js";
 import { nuevaEntrada } from "../modals/entrada.js";
 import { refreshAllPricesAsync } from "../precios.js";
-import { bloqueado, saveState, state } from "../state.js";
-import { $, $$, RESERVED_IDS, esc, hoy, oscurecerHasta } from "../utils.js";
+import { state } from "../state.js";
+import { $, $$, RESERVED_IDS, hoy, oscurecerHasta } from "../utils.js";
 import { renderAsignacion } from "./asignacion.js";
 import { renderBenchmark } from "./benchmark.js";
 import { ACCENT_CIERRE, renderCierre } from "./cierre.js";
@@ -50,135 +50,17 @@ export function setAccentVars(color) {
   document.documentElement.style.setProperty("--accent-glow", color + "09");
 }
 
-let _dragId = null;
-let _touchDragHappened = false;
-
-function renderTabs() {
-  const tabs = [
-    { id: "total", nombre: "Total", color: "#FBBF24" },
-    ...state.productos,
-  ];
-  const html = tabs.map(t => {
-    const active = state.tab === t.id ? "active" : "";
-    const drag   = t.id !== "total" ? 'draggable="true"' : '';
-    return `<button class="tab ${active}" ${drag} data-tab="${esc(t.id)}" ${active ? 'aria-current="page"' : ""}>${esc(t.nombre)}</button>`;
-  }).join("");
-  $("#tabs").innerHTML = html;
-  $$("#tabs .tab[data-tab]").forEach(b => {
-    b.onclick = () => {
-      if (_touchDragHappened) { _touchDragHappened = false; return; }
-      state.tab = b.dataset.tab;
-      render();
-    };
-  });
-  bindTabDrag();
-}
-
-function reorderProductos(srcId, dstId) {
-  if (bloqueado()) return;
-  const si = state.productos.findIndex(p => p.id === srcId);
-  const di = state.productos.findIndex(p => p.id === dstId);
-  if (si === -1 || di === -1) return;
-  const arr = [...state.productos];
-  arr.splice(di, 0, arr.splice(si, 1)[0]);
-  state.productos = arr;
-  saveState();
-  render();
-}
-
-function bindTabDrag() {
-  const btns = $$("#tabs .tab[draggable='true']");
-  if (!btns.length) return;
-
-  btns.forEach(btn => {
-    // HTML5 drag (escritorio)
-    btn.addEventListener("dragstart", e => {
-      _dragId = btn.dataset.tab;
-      btn.classList.add("dragging");
-      e.dataTransfer.effectAllowed = "move";
-    });
-    btn.addEventListener("dragend", () => {
-      _dragId = null;
-      btn.classList.remove("dragging");
-      $$("#tabs .tab").forEach(b => b.classList.remove("drag-over"));
-    });
-    btn.addEventListener("dragover", e => {
-      if (!_dragId || btn.dataset.tab === _dragId) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      $$("#tabs .tab").forEach(b => b.classList.remove("drag-over"));
-      btn.classList.add("drag-over");
-    });
-    btn.addEventListener("dragleave", () => btn.classList.remove("drag-over"));
-    btn.addEventListener("drop", e => {
-      e.preventDefault();
-      if (!_dragId || _dragId === btn.dataset.tab) return;
-      reorderProductos(_dragId, btn.dataset.tab);
-    });
-
-    // Touch drag (móvil) — long-press para iniciar drag, así el scroll
-    // horizontal nativo funciona en toques cortos (tap o swipe).
-    let _tsrc = null;
-    let _tStartX = 0, _tStartY = 0;
-    let _tLongPress = null;
-    let _tDragging = false;
-    const _tCancel = () => {
-      if (_tLongPress) { clearTimeout(_tLongPress); _tLongPress = null; }
-      _tsrc = null;
-      _tDragging = false;
-      btn.classList.remove("dragging");
-      $$("#tabs .tab").forEach(b => b.classList.remove("drag-over"));
-    };
-    btn.addEventListener("touchstart", e => {
-      _tsrc = btn.dataset.tab;
-      _tDragging = false;
-      _tStartX = e.touches[0].clientX;
-      _tStartY = e.touches[0].clientY;
-      _tLongPress = setTimeout(() => {
-        _tDragging = true;
-        btn.classList.add("dragging");
-        if (navigator.vibrate) navigator.vibrate(15);
-      }, 400);
-    }, { passive: true });
-    btn.addEventListener("touchmove", e => {
-      if (!_tsrc) return;
-      const pt = e.touches[0];
-      if (!_tDragging) {
-        const dx = Math.abs(pt.clientX - _tStartX);
-        const dy = Math.abs(pt.clientY - _tStartY);
-        if (dx > 8 || dy > 8) {
-          if (_tLongPress) { clearTimeout(_tLongPress); _tLongPress = null; }
-          _tsrc = null;
-        }
-        return;
-      }
-      e.preventDefault();
-      const el  = document.elementFromPoint(pt.clientX, pt.clientY);
-      const tgt = el?.closest?.(".tab[draggable='true']");
-      $$("#tabs .tab").forEach(b => b.classList.remove("drag-over"));
-      if (tgt && tgt.dataset.tab !== _tsrc) tgt.classList.add("drag-over");
-    }, { passive: false });
-    btn.addEventListener("touchend", e => {
-      if (_tLongPress) { clearTimeout(_tLongPress); _tLongPress = null; }
-      btn.classList.remove("dragging");
-      $$("#tabs .tab").forEach(b => b.classList.remove("drag-over"));
-      if (!_tsrc || !_tDragging) { _tsrc = null; _tDragging = false; return; }
-      const pt  = e.changedTouches[0];
-      const el  = document.elementFromPoint(pt.clientX, pt.clientY);
-      const tgt = el?.closest?.(".tab[draggable='true']");
-      if (tgt && tgt.dataset.tab !== _tsrc) {
-        // Suprime solo el click sintético inmediato: render() sustituye los
-        // botones y ese click puede no llegar nunca, dejando el flag colgado y
-        // haciendo ignorar el siguiente toque legítimo.
-        _touchDragHappened = true;
-        setTimeout(() => { _touchDragHappened = false; }, 400);
-        reorderProductos(_tsrc, tgt.dataset.tab);
-      }
-      _tsrc = null;
-      _tDragging = false;
-    });
-    btn.addEventListener("touchcancel", _tCancel);
-  });
+// Cabecera: título con el Total o el producto que se ve ("Bitcoin ⌄"); al tocarlo
+// se abre el selector de cartera (js/modals/cartera.js), que sustituye a la barra
+// de pestañas. En las vistas de análisis, configuración y cierre no se muestra:
+// cada una tiene su propio título. Solo texto (CLAUDE.md).
+function renderCabecera(esCartera) {
+  const wrap = $("#tabSelWrap");
+  if (!wrap) return;
+  wrap.hidden = !esCartera;
+  if (!esCartera) return;
+  const prod = state.productos.find(p => p.id === state.tab);
+  $("#tabSelNombre").textContent = prod ? prod.nombre : "Total";
 }
 
 // Lista plana de IDs de pestaña (para atajos 1-9)
@@ -210,9 +92,9 @@ export function render() {
   destroyAllCharts();
   const accent = getAccentColor();
   setAccentVars(accent);
-  renderTabs();
-
-  marcarNavegacion(!RESERVED_IDS.has(state.tab) || state.tab === "total");
+  const esCartera = !RESERVED_IDS.has(state.tab) || state.tab === "total";
+  renderCabecera(esCartera);
+  marcarNavegacion(esCartera);
 
   let result;
   if      (state.tab === "resumen")    result = renderResumen();

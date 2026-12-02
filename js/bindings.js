@@ -78,7 +78,10 @@ export function bindCommon() {
     state.productos = state.productos.filter(p => p.id !== pid);
     delete state.entradas[pid];
     // Limpiar referencias huérfanas
-    if (state.proyProductos) delete state.proyProductos[pid];
+    if (state.proy.seleccion) {
+      const resto = state.proy.seleccion.filter(id => id !== pid);
+      state.proy.seleccion = resto.length ? resto : null;
+    }
     state.objetivos = state.objetivos.filter(o => o.productoId !== pid);
     state.tab = state.productos[0]?.id || "total";
     saveState();

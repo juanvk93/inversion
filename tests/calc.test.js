@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  PROY_TASA_MAX, PROY_TASA_MIN, acotarMediaMensual, calcCosteMedio, calcCostes, calcImpuestoTramos,
-  calcMaxDrawdown, calcPendientes, calcProyeccion, calcStats, calcStreakProducto, calcStreakTotal, calcTIR,
+  PROY_DEFAULTS, PROY_TASA_MAX, PROY_TASA_MIN, acotarMediaMensual, calcCosteMedio, calcCostes, calcImpuestoTramos,
+  calcMaxDrawdown, calcPendientes, calcStats, calcStreakProducto, calcStreakTotal, calcTIR,
   calcVolatilidad, divisasSinTipo, memoMonteCarlo, entradasEUR, filtrarFilas, invalidateStatsCache, tipoCambio, mesesHistorial, posicionPrevia, simulateMonteCarlo,
+  mesAlcanza, mesCruceRendimiento, mesesMuestreo, paramsMonteCarlo, planFlujos, probCapitalFinal, probMetas, proyectar, sanearProy,
   statsTotalCalc, tasaMensualEq, tasaProyeccion,
 } from "../js/calc.js";
 import { oscurecerHasta, parseNum } from "../js/utils.js";
@@ -184,15 +185,142 @@ describe("proyecciones", () => {
     cerca(Math.pow(1 + tasaMensualEq(0.1), 12), 1.1, 1e-12);
   });
 
-  test("calcProyeccion al 0% suma las aportaciones", () => {
-    const p = calcProyeccion(1000, 100, 2, 0);
-    assert.equal(p.at(-1).valor, 1000 + 100 * 24);
-    assert.equal(p.at(-1).aportado, 1000 + 100 * 24);
+  test("proyectar al 0% suma las aportaciones", () => {
+    const r = proyectar({ valorInicial: 1000, tasaAnual: 0, flujos: planFlujos({ meses: 24, aportMensual: 100 }) });
+    assert.equal(r.valor.at(-1), 1000 + 100 * 24);
+    assert.equal(r.aportado.at(-1), 1000 + 100 * 24);
+    assert.equal(r.agotadoMes, null);
   });
 
-  test("calcProyeccion sin aportaciones crece a la tasa anual", () => {
-    assert.equal(calcProyeccion(1000, 0, 1, 0.12).at(-1).valor, 1120);
+  test("proyectar sin aportaciones crece a la tasa anual", () => {
+    const r = proyectar({ valorInicial: 1000, tasaAnual: 0.12, flujos: planFlujos({ meses: 12 }) });
+    cerca(r.valor.at(-1), 1120, 1e-9);
   });
+
+  test("el TER se descuenta de la rentabilidad y la comisión de cada aportación", () => {
+    const flujos = planFlujos({ meses: 12 });
+    cerca(proyectar({ valorInicial: 1000, tasaAnual: 0.10, coste: 0.01, flujos }).valor.at(-1), 1000 * 1.1 * 0.99, 1e-9);
+    const r = proyectar({ valorInicial: 0, tasaAnual: 0, flujos: planFlujos({ meses: 12, aportMensual: 100 }), comision: 2 });
+    assert.equal(r.valor.at(-1), 98 * 12);
+    assert.equal(r.aportado.at(-1), 100 * 12);   // la comisión sale de tu bolsillo
+  });
+});
+
+describe("plan de aportaciones y retiradas", () => {
+  test("la aportación sube cada 12 meses", () => {
+    const f = planFlujos({ meses: 24, aportMensual: 100, crecAport: 0.1 });
+    assert.equal(f[0], 0);
+    assert.equal(f[12], 100);
+    cerca(f[13], 110, 1e-9);
+    cerca(f[24], 110, 1e-9);
+  });
+
+  test("extra anual en su mes del calendario", () => {
+    // Hoy es noviembre (10): el mes 1 es diciembre
+    const f = planFlujos({ meses: 14, aportMensual: 100, extraAnual: 500, extraMes: 12, mesInicial: 10 });
+    assert.equal(f[1], 600);
+    assert.equal(f[2], 100);
+    assert.equal(f[13], 600);
+  });
+
+  test("dejar de aportar y no aportar los primeros meses", () => {
+    const f = planFlujos({ meses: 36, aportMensual: 100, finAportAnos: 2 });
+    assert.equal(f[24], 100);
+    assert.equal(f[25], 0);
+    const g = planFlujos({ meses: 24, aportMensual: 100, retrasoMeses: 12 });
+    assert.equal(g[12], 0);
+    assert.equal(g[13], 100);
+  });
+
+  test("al retirar se deja de aportar y la retirada sube con la inflación", () => {
+    const f = planFlujos({ meses: 36, aportMensual: 100, retiroDesdeAnos: 2, retiroMensual: 1000, inflacion: 0.02 });
+    assert.equal(f[24], 100);
+    cerca(f[25], -1000 * Math.pow(1.02, 25 / 12), 1e-9);
+    cerca(f[36], -1000 * 1.02 ** 3, 1e-9);
+  });
+
+  test("sin importe de retirada no hay fase de retirada", () => {
+    const f = planFlujos({ meses: 24, aportMensual: 100, retiroDesdeAnos: 1, retiroMensual: 0 });
+    assert.equal(f[24], 100);
+  });
+
+  test("el capital se agota y el coste fiscal sale en proporción", () => {
+    const flujos = planFlujos({ meses: 12, retiroDesdeAnos: 0, retiroMensual: 400 });
+    const r = proyectar({ valorInicial: 1000, tasaAnual: 0, flujos, costeInicial: 500 });
+    assert.equal(r.agotadoMes, 3);           // 1000 → 600 → 200 → 0
+    assert.equal(r.retirado.at(-1), 1000);   // no se retira más de lo que hay
+    assert.equal(r.valor.at(-1), 0);
+    cerca(r.costeFiscal, 0, 1e-9);
+    // Una retirada del 40% se lleva el 40% del coste
+    const r2 = proyectar({ valorInicial: 1000, tasaAnual: 0, flujos: planFlujos({ meses: 1, retiroDesdeAnos: 0, retiroMensual: 400 }), costeInicial: 500 });
+    cerca(r2.costeFiscal, 300, 1e-9);
+  });
+
+  test("€ de hoy: lo aportado se deflacta en su mes", () => {
+    const r = proyectar({ valorInicial: 0, tasaAnual: 0, flujos: planFlujos({ meses: 12, aportMensual: 100 }), inflacion: 0.02 });
+    cerca(r.aportadoReal[12], Array.from({ length: 12 }, (_, i) => 100 / Math.pow(1.02, (i + 1) / 12)).reduce((s, v) => s + v, 0), 1e-9);
+  });
+
+  test("muestreo, hitos y cruce del rendimiento", () => {
+    assert.deepEqual(mesesMuestreo(24), [0, 3, 6, 9, 12, 15, 18, 21, 24]);
+    assert.deepEqual(mesesMuestreo(60), [0, 12, 24, 36, 48, 60]);
+    assert.equal(mesAlcanza([0, 5, 10, 15], 10), 2);
+    assert.equal(mesAlcanza([0, 5], 10), null);
+    // 12.000 € al 1% mensual rinden 120 €: superan una aportación de 100 €
+    const valor = Float64Array.from([12000, 12220]);
+    assert.equal(mesCruceRendimiento(valor, Float64Array.from([0, 100]), 0.01), 1);
+    assert.equal(mesCruceRendimiento(valor, Float64Array.from([0, 200]), 0.01), null);
+  });
+
+  test("Monte Carlo con el plan: sin volatilidad coincide con la proyección", () => {
+    const flujos = planFlujos({ meses: 24, aportMensual: 100, crecAport: 0.05, retiroDesdeAnos: 1, retiroMensual: 50 });
+    const [t] = simulateMonteCarlo({ valorInicial: 1000, flujos, meses: 24, mediaMensual: tasaMensualEq(0.07), stdMensual: 0, nSims: 1 });
+    const r = proyectar({ valorInicial: 1000, tasaAnual: 0.07, flujos });
+    cerca(t[24], r.valor[24], 1e-6);
+  });
+
+  test("probabilidad de metas y de que dure el capital", () => {
+    const trays = [Float64Array.from([0, 50, 120]), Float64Array.from([0, 80, 60]), Float64Array.from([0, 10, 0])];
+    const [p100, p60] = probMetas(trays, [100, 60]);
+    cerca(p100, 100 / 3, 1e-9);
+    cerca(p60, 200 / 3, 1e-9);
+    // En € de hoy (deflactor ×2 en el mes 2) los 120 € de la primera valen 60: ya nadie llega a 100
+    assert.deepEqual(probMetas(trays, [100], [1, 1, 2]), [0]);
+    cerca(probCapitalFinal(trays), 200 / 3, 1e-9);
+  });
+
+  test("paramsMonteCarlo pide 6 meses y acota la media", () => {
+    assert.equal(paramsMonteCarlo([{ rentMes: 1 }, { rentMes: 2 }]), null);
+    const p = paramsMonteCarlo(Array.from({ length: 8 }, (_, i) => ({ rentMes: i % 2 ? 10 : 8 })));
+    assert.equal(p.mediaAcotada, true);
+    cerca(p.mediaMensual, tasaMensualEq(PROY_TASA_MAX), 1e-12);
+  });
+});
+
+describe("ajustes de proyección", () => {
+  test("valores por defecto y saneado", () => {
+    assert.deepEqual(sanearProy(null), { ...PROY_DEFAULTS });
+    const s = sanearProy({
+      seleccion: ["a", "a", 3, ""], horizonte: 99, aportMensual: "250", crecAport: 5, extraMes: 0,
+      finAportAnos: null, retiroDesdeAnos: 0, tasaCons: "x", costes: "sí", vista: "real", verProductos: true,
+    });
+    assert.deepEqual(s.seleccion, ["a"]);
+    assert.equal(s.horizonte, 50);
+    assert.equal(s.aportMensual, 250);
+    assert.equal(s.crecAport, 0.2);
+    assert.equal(s.extraMes, 1);
+    assert.equal(s.finAportAnos, null);
+    assert.equal(s.retiroDesdeAnos, 0);
+    assert.equal(s.tasaCons, PROY_DEFAULTS.tasaCons);
+    assert.equal(s.costes, true);
+    assert.equal(s.vista, "real");
+    assert.equal(s.verProductos, true);
+    assert.equal(sanearProy({ seleccion: [] }).seleccion, null);
+    assert.equal(sanearProy({ aportMensual: null }).aportMensual, null);
+  });
+});
+
+describe("proyecciones: tasa e historial", () => {
 
   test("mesesHistorial cuenta los meses incluidos", () => {
     assert.equal(mesesHistorial([{ fecha: "2024-11" }, { fecha: "2025-10" }]), 12);

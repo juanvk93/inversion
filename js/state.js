@@ -1,4 +1,4 @@
-import { invalidateStatsCache } from "./calc.js";
+import { PROY_DEFAULTS, invalidateStatsCache, sanearProy } from "./calc.js";
 import { COLORES, DB_KV, ENTRADAS_INIT, ETF_PROVIDERS, PRODUCTOS_INIT, STORE_K_E, STORE_K_P, STORE_K_SNAP } from "./config.js";
 import { _cryptoKey, _locked, decryptValue, encryptValue, setLocked } from "./crypto.js";
 import { ConflictoError, dbGet, dbWriteRev } from "./db.js";
@@ -16,13 +16,11 @@ export const state = {
   entradas:       {},
   objetivos:      [],
   tab:            "total",
-  horizonte:      20,
-  aportMensual:   null,
   filtroPeriodo:  "all",
-  proyProductos:  null,
+  proy:           { ...PROY_DEFAULTS },   // ajustes de la vista Proyección (KV "proyPrefs", ver sanearProy)
   ultimaCartera:  null,    // última pestaña de Total/producto (botón "Cartera" de la barra)
   fireGasto:      2000,    // gasto mensual deseado para FIRE
-  fireRegla:      0.04,    // regla de retirada (3%/3.5%/4%/5%)   // { [id]: boolean } — visibilidad en gráfico proyección
+  fireRegla:      0.04,    // regla de retirada (3%/3.5%/4%/5%)
   inflacion:      0.025,   // tasa de inflación anual para valores en € reales (proyección/FIRE)
   editEntradaId:  null,
   cierre:         null,    // borrador de la vista Cierre de mes (solo en memoria)
@@ -122,6 +120,8 @@ export async function loadState() {
         if (firePrefs.regla != null) state.fireRegla = firePrefs.regla;
         if (firePrefs.inflacion != null) state.inflacion = firePrefs.inflacion;
       }
+      const proyPrefs = await safeRead("proyPrefs");
+      if (proyPrefs) state.proy = sanearProy(proyPrefs);
       const tdKey = await safeRead("twelveDataApiKey");
       if (typeof tdKey === "string") state.twelveDataApiKey = tdKey;
       const etfProv = await safeRead("etfProvider");
@@ -200,6 +200,7 @@ export function stateFieldPairs() {
     ["entradas",         state.entradas],
     ["objetivos",        state.objetivos],
     ["firePrefs",        { gasto: state.fireGasto, regla: state.fireRegla, inflacion: state.inflacion }],
+    ["proyPrefs",        state.proy],
     ["twelveDataApiKey", state.twelveDataApiKey || ""],
     ["etfProvider",      state.etfProvider || "twelvedata"],
     ["benchmarkSymbol",  state.benchmarkSymbol || "EUNL.DE"],

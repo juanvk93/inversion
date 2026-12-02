@@ -230,28 +230,171 @@ export function acotarMediaMensual(media) {
   return Math.min(tasaMensualEq(PROY_TASA_MAX), Math.max(tasaMensualEq(PROY_TASA_MIN), media));
 }
 
-export function calcProyeccion(valorInicial, aportacionMensual, anos, tasaAnual) {
-  const tasaMensual = tasaMensualEq(tasaAnual);
-  const meses       = anos * 12;
-  const puntos      = [];
-  let valor    = valorInicial;
-  let aportado = valorInicial;
-  const h = new Date();
-  for (let m = 0; m <= meses; m++) {
-    const fecha = new Date(h.getFullYear(), h.getMonth() + m, 1);
-    if (m === 0 || fecha.getMonth() === 0 || m === meses) {
-      puntos.push({
-        label:    m === 0 ? "Hoy" : `${fecha.getFullYear()}`,
-        valor:    Math.round(valor),
-        aportado: Math.round(aportado)
-      });
-    }
-    if (m < meses) {
-      valor    = valor * (1 + tasaMensual) + aportacionMensual;
-      aportado += aportacionMensual;
+// ── Proyección ──
+// Ajustes de la vista Proyección (KV "proyPrefs"). seleccion null = toda la cartera.
+export const PROY_HORIZONTE_MAX = 50;
+export const PROY_DEFAULTS = Object.freeze({
+  seleccion:       null,       // [ids] de los productos proyectados; null = toda la cartera
+  horizonte:       20,         // años
+  aportMensual:    null,       // null = media de los últimos 3 meses de la selección
+  crecAport:       0,          // subida anual de la aportación (0,03 = 3 %)
+  extraAnual:      0,          // aportación extra una vez al año (€)
+  extraMes:        12,         // mes del extra (1-12)
+  finAportAnos:    null,       // deja de aportar pasados N años (null = nunca)
+  retiroDesdeAnos: null,       // empieza a retirar pasados N años (null = sin retirada)
+  retiroMensual:   0,          // € de hoy al mes; sube cada año con la inflación
+  tasaCons:        0.06,       // escenario conservador
+  tasaOpt:         0.08,       // escenario optimista
+  costes:          true,       // descontar TER y comisiones en los escenarios de tasa fija
+  vista:           "nominal",  // "nominal" | "real" (€ de hoy)
+  verProductos:    false,      // líneas por producto en el gráfico
+});
+
+// Ajustes leídos del KV o de un backup: lo que falte o no sea válido toma el valor por defecto
+export function sanearProy(raw) {
+  const o = { ...PROY_DEFAULTS };
+  if (!raw || typeof raw !== "object") return o;
+  const num = (v, min, max) => {
+    if (v == null || v === "" || typeof v === "boolean") return undefined;
+    const n = +v;
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : undefined;
+  };
+  const ent = (v, min, max) => { const n = num(v, min, max); return n === undefined ? undefined : Math.round(n); };
+  if (Array.isArray(raw.seleccion)) {
+    const ids = [...new Set(raw.seleccion.filter(id => typeof id === "string" && id))].slice(0, 500);
+    o.seleccion = ids.length ? ids : null;
+  }
+  o.horizonte       = ent(raw.horizonte, 1, PROY_HORIZONTE_MAX) ?? o.horizonte;
+  o.aportMensual    = num(raw.aportMensual, 0, 1e7) ?? null;
+  o.crecAport       = num(raw.crecAport, 0, 0.2) ?? o.crecAport;
+  o.extraAnual      = num(raw.extraAnual, 0, 1e8) ?? o.extraAnual;
+  o.extraMes        = ent(raw.extraMes, 1, 12) ?? o.extraMes;
+  o.finAportAnos    = ent(raw.finAportAnos, 1, PROY_HORIZONTE_MAX) ?? null;
+  o.retiroDesdeAnos = ent(raw.retiroDesdeAnos, 0, PROY_HORIZONTE_MAX) ?? null;
+  o.retiroMensual   = num(raw.retiroMensual, 0, 1e7) ?? o.retiroMensual;
+  o.tasaCons        = num(raw.tasaCons, -0.1, 0.2) ?? o.tasaCons;
+  o.tasaOpt         = num(raw.tasaOpt, -0.1, 0.2) ?? o.tasaOpt;
+  if (typeof raw.costes === "boolean") o.costes = raw.costes;
+  if (raw.vista === "nominal" || raw.vista === "real") o.vista = raw.vista;
+  if (typeof raw.verProductos === "boolean") o.verProductos = raw.verProductos;
+  return o;
+}
+
+// Flujos del plan mes a mes (índice m = 1…meses; [0] = 0): aportación (positiva)
+// o retirada (negativa). El mes m es el (mesInicial + m) del calendario
+// (mesInicial = mes de hoy, 0-11). Reglas:
+//   • la aportación (y el extra anual) sube `crecAport` cada 12 meses;
+//   • se deja de aportar pasados `finAportAnos`, al empezar a retirar o, con
+//     `retrasoMeses`, no se aporta los primeros meses ("¿y si…?");
+//   • la retirada está en € de hoy y sube con la inflación.
+export function planFlujos({
+  meses, aportMensual = 0, crecAport = 0, extraAnual = 0, extraMes = 12, finAportAnos = null,
+  retiroDesdeAnos = null, retiroMensual = 0, inflacion = 0, mesInicial = 0, retrasoMeses = 0,
+}) {
+  const f = new Float64Array(meses + 1);
+  const finAport     = finAportAnos != null ? finAportAnos * 12 : Infinity;
+  const inicioRetiro = retiroDesdeAnos != null && retiroMensual > 0 ? retiroDesdeAnos * 12 : Infinity;
+  for (let m = 1; m <= meses; m++) {
+    if (m > inicioRetiro) {
+      f[m] = -retiroMensual * Math.pow(1 + inflacion, m / 12);
+    } else if (m <= finAport && m > retrasoMeses) {
+      let ap = aportMensual;
+      if (extraAnual > 0 && (mesInicial + m) % 12 === extraMes - 1) ap += extraAnual;
+      f[m] = ap * Math.pow(1 + crecAport, Math.floor((m - 1) / 12));
     }
   }
-  return puntos;
+  return f;
+}
+
+// Proyección determinista mes a mes con los flujos de planFlujos:
+//   valor = valor × (1 + tasa mensual) + flujo del mes.
+// coste: TER anual (fracción) que se resta de la rentabilidad; comision: € que se
+// pagan de cada aportación. costeInicial: coste fiscal de la posición actual (coste
+// medio); las aportaciones lo suben y cada retirada se lleva su parte proporcional,
+// para estimar el impuesto si se vende todo al final. inflacion: series en € de hoy.
+// Devuelve series de meses+1 valores (valor, aportado = capital de hoy + aportaciones,
+// retirado, y sus versiones en € de hoy), el coste fiscal final y el mes en que el
+// capital se agota (null si no se agota).
+export function proyectar({ valorInicial, tasaAnual, flujos, coste = 0, comision = 0, costeInicial = valorInicial, inflacion = 0 }) {
+  const meses = flujos.length - 1;
+  const r = tasaMensualEq((1 + tasaAnual) * (1 - coste) - 1);
+  const valor = new Float64Array(meses + 1), aportado = new Float64Array(meses + 1), retirado = new Float64Array(meses + 1);
+  const aportadoReal = new Float64Array(meses + 1), retiradoReal = new Float64Array(meses + 1);
+  let v = Math.max(0, valorInicial), ap = v, ret = 0, apR = v, retR = 0, cf = costeInicial, agotadoMes = null;
+  valor[0] = aportado[0] = aportadoReal[0] = v;
+  for (let m = 1; m <= meses; m++) {
+    const defl = Math.pow(1 + inflacion, m / 12);
+    v *= 1 + r;
+    const f = flujos[m];
+    if (f > 0) {
+      v += Math.max(0, f - comision);
+      ap += f; apR += f / defl; cf += f;
+    } else if (f < 0) {
+      const w = Math.min(-f, v);
+      if (v > 0) cf -= cf * (w / v);
+      v -= w; ret += w; retR += w / defl;
+      if (-f > w || v <= 1e-9) { v = 0; if (agotadoMes == null) agotadoMes = m; }
+    }
+    valor[m] = v; aportado[m] = ap; retirado[m] = ret; aportadoReal[m] = apR; retiradoReal[m] = retR;
+  }
+  return { valor, aportado, retirado, aportadoReal, retiradoReal, costeFiscal: cf, agotadoMes, tasaMensual: r };
+}
+
+// Meses que se dibujan: hoy y cada año (cada trimestre si el horizonte es de 3 años o menos)
+export function mesesMuestreo(meses) {
+  const paso = meses <= 36 ? 3 : 12;
+  const out = [];
+  for (let m = 0; m <= meses; m += paso) out.push(m);
+  if (out.at(-1) !== meses) out.push(meses);
+  return out;
+}
+
+// Primer mes en que la serie llega a `meta` (null si no llega)
+export function mesAlcanza(serie, meta) {
+  for (let m = 0; m < serie.length; m++) if (serie[m] >= meta) return m;
+  return null;
+}
+
+// Primer mes con aportación en que lo que rinde la cartera ese mes iguala o supera
+// lo que aportas (null si no ocurre dentro del horizonte)
+export function mesCruceRendimiento(valor, flujos, tasaMensual) {
+  for (let m = 1; m < valor.length; m++) {
+    if (flujos[m] > 0 && valor[m - 1] * tasaMensual >= flujos[m]) return m;
+  }
+  return null;
+}
+
+// Media y desviación mensuales para el Monte Carlo a partir de la rentabilidad
+// mensual histórica (rentMes, %). La media se acota como la TIR. null si hay
+// menos de 6 meses con rentabilidad.
+export function paramsMonteCarlo(filas) {
+  const rents = (filas || []).filter(f => f.rentMes != null).map(f => f.rentMes / 100);
+  if (rents.length < 6) return null;
+  const mediaHist = rents.reduce((s, v) => s + v, 0) / rents.length;
+  const variancia = rents.reduce((s, v) => s + (v - mediaHist) ** 2, 0) / (rents.length - 1);
+  const mediaMensual = acotarMediaMensual(mediaHist);
+  return { mediaMensual, stdMensual: Math.sqrt(variancia), mediaAcotada: Math.abs(mediaMensual - mediaHist) > 1e-12 };
+}
+
+// % de trayectorias que llegan a cada meta en algún mes. factor[m] divide el
+// valor del mes (deflactor para comparar en € de hoy); null = nominal.
+export function probMetas(trayectorias, metas, factor = null) {
+  if (!trayectorias.length) return metas.map(() => 0);
+  return metas.map(meta => {
+    let n = 0;
+    for (const t of trayectorias) {
+      for (let m = 0; m < t.length; m++) {
+        if ((factor ? t[m] / factor[m] : t[m]) >= meta) { n++; break; }
+      }
+    }
+    return (n / trayectorias.length) * 100;
+  });
+}
+
+// % de trayectorias que llegan al final con capital (fase de retirada)
+export function probCapitalFinal(trayectorias) {
+  if (!trayectorias.length) return 0;
+  return (trayectorias.filter(t => t[t.length - 1] > 0).length / trayectorias.length) * 100;
 }
 
 export function agruparPorAno(filas) {
@@ -486,8 +629,10 @@ function randomNormal(rnd = Math.random) {
 }
 
 // Simula `nSims` trayectorias con retornos normales N(mediaMensual, stdMensual).
-// Devuelve array de trayectorias (cada una tiene meses+1 valores).
-export function simulateMonteCarlo({ valorInicial, aportMensual, meses, mediaMensual, stdMensual, nSims, seed = 20240601 }) {
+// Cada mes suma `aportMensual` o, si se pasa, el flujo del plan `flujos[m]`
+// (planFlujos: aportaciones y retiradas). Devuelve array de trayectorias (cada
+// una tiene meses+1 valores).
+export function simulateMonteCarlo({ valorInicial, aportMensual = 0, flujos = null, meses, mediaMensual, stdMensual, nSims, seed = 20240601 }) {
   const rnd = mulberry32(seed);
   const trayectorias = new Array(nSims);
   for (let s = 0; s < nSims; s++) {
@@ -496,7 +641,7 @@ export function simulateMonteCarlo({ valorInicial, aportMensual, meses, mediaMen
     let v = valorInicial;
     for (let m = 1; m <= meses; m++) {
       const ret = mediaMensual + stdMensual * randomNormal(rnd);
-      v = v * (1 + ret) + aportMensual;
+      v = v * (1 + ret) + (flujos ? flujos[m] : aportMensual);
       if (v < 0) v = 0;   // cartera no puede ir bajo cero
       path[m] = v;
     }

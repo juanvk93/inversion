@@ -49,7 +49,7 @@ la app no funciona offline; si sobra uno inexistente, falla la instalación del 
 | `crypto.js` | AES-GCM con clave PBKDF2 (`deriveKey`, `encryptValue`, `decryptValue`); variables `_cryptoKey` y `_locked` |
 | `db.js` | `openDB()`, `dbGet/Put/Delete/All()`, almacenamiento persistente |
 | `state.js` | `state`, `loadState()` async con migración, `saveState()` con cola, `readField/writeField` (cifran si hay clave) |
-| `calc.js` | `calcStats()`, `posicionPrevia()`, `entradasEUR()`/`tipoCambio()`, `calcPendientes()`, `memoMonteCarlo()`, `statsTotalCalc()`, `xirr()`, `calcTIR()`, `calcProyeccion()`, `tasaProyeccion()` (TIR para proyectar: ≥ `PROY_MESES_MIN` meses y acotada a `PROY_TASA_MIN`…`PROY_TASA_MAX`), riesgo, `simulateMonteCarlo()`, rachas, fiscalidad (`calcCosteMedio()`), costes |
+| `calc.js` | `calcStats()`, `posicionPrevia()`, `entradasEUR()`/`tipoCambio()`, `calcPendientes()`, `memoMonteCarlo()`, `statsTotalCalc()`, `xirr()`, `calcTIR()`, `tasaProyeccion()` (TIR para proyectar: ≥ `PROY_MESES_MIN` meses y acotada a `PROY_TASA_MIN`…`PROY_TASA_MAX`), motor de proyección (`PROY_DEFAULTS`/`sanearProy()`, `planFlujos()`, `proyectar()`, `mesesMuestreo()`, `mesAlcanza()`, `mesCruceRendimiento()`, `paramsMonteCarlo()`, `probMetas()`, `probCapitalFinal()`), riesgo, `simulateMonteCarlo()` (acepta `flujos`), rachas, fiscalidad (`calcCosteMedio()`), costes |
 | `logros.js` | Definición de logros, `checkLogros()` y su modal |
 | `io/csv.js` · `io/json.js` · `io/backup.js` | Export/import CSV (`parseCSVRecords` respeta comillas y saltos de línea), backup JSON completo, copias externas (descargar/compartir) |
 | `snapshots.js` | Snapshots en IndexedDB (máx. 20), recordatorio tras 7 días, toasts de copia/restaurar |
@@ -117,7 +117,7 @@ state.objetivos     // [{ id, nombre, meta, productoId }]  — productoId null =
 state.lastSnapshot  // ISO timestamp del último snapshot
 ```
 
-Claves adicionales en el store `kv`: `rev` (revisión de guardado, `sincro.js`), `tiposCambio` (caché de divisas), `firePrefs` (`{gasto, regla}`), `twelveDataApiKey`, `etfProvider`
+Claves adicionales en el store `kv`: `rev` (revisión de guardado, `sincro.js`), `tiposCambio` (caché de divisas), `firePrefs` (`{gasto, regla, inflacion}`), `proyPrefs` (`state.proy`, ajustes de Proyección; se leen con `sanearProy()`), `twelveDataApiKey`, `etfProvider`
 (`"twelvedata"` | `"yahoo"`), `lastExport` (ISO de la última copia JSON descargada/compartida fuera del
 navegador) y `encMeta` (`{enabled, salt, check}`) cuando el cifrado está activo.
 
@@ -183,18 +183,35 @@ Por producto y en la vista Total:
 
 ## Vista Proyección
 
-Accesible desde el drawer (atajo `P`). Controles: horizonte (1-40 años) y aportación mensual.
+Accesible desde el drawer (atajo `P`). Ajustes en `state.proy` (KV `proyPrefs`, también en el backup JSON; siempre
+pasan por `sanearProy()`; al borrar un producto se quita de la selección).
 
-Tres escenarios en tarjetas: Conservador 6%, **Realista (TIR histórica)** y Optimista 8%. El Realista, las líneas
-por producto, el Monte Carlo y el año FIRE usan `tasaProyeccion()`: sin 12 meses de historial no se calculan
-(FIRE usa el 6%) y la tasa se acota entre −10% y 15% anual, con aviso en la vista.
-
-El gráfico "Evolución Proyectada" puede incluir:
-- Las tres líneas de escenario de la cartera total
-- Líneas individuales por producto (toggle de chips por producto; cada producto usa su propio XIRR y media de aportación de los últimos 3 meses)
-- Líneas horizontales de objetivos de cartera total (si existen)
-
-La visibilidad de cada producto en el gráfico se gestiona en `state.proyProductos` (`{ [id]: boolean }`).
+- **Selección**: chips «Toda la cartera» + uno por producto con entradas (`proy.seleccion`, `null` = toda). Los elegidos
+  se suman como una sola cartera (`statsTotalCalc()` sobre `{productos elegidos}`): valor, aportación media (3 meses),
+  TIR, volatilidad, costes, coste fiscal y Monte Carlo son los de la selección. Al cambiarla, la aportación vuelve a la
+  media. Objetivos: los de cartera con toda la cartera; los del producto si se elige uno solo; ninguno con varios.
+- **Controles**: horizonte (1-50 años), aportación mensual (0 € hasta el doble de la media), inflación (compartida con
+  FIRE). «Ajustes avanzados» (plegable): tasas de conservador/optimista (6 % y 8 % por defecto), descontar costes, subida
+  anual de la aportación, extra anual (importe y mes), dejar de aportar y fase de retirada (desde el año N, € de hoy al
+  mes indexados a la inflación; al retirar se deja de aportar).
+- **Motor** (`calc.js`, puro y con tests): `planFlujos()` genera el flujo de cada mes (aportación + o retirada −) y
+  `proyectar()` lo aplica mes a mes (`valor × (1 + tasa) + flujo`), restando el TER de la tasa y la comisión de cada
+  aportación, y siguiendo el coste fiscal (coste medio) para el impuesto al vender todo al final.
+- **Escenarios**: Conservador y Optimista (tasas editables, con costes si `proy.costes`) y **Realista** con
+  `tasaProyeccion()` (sin costes: la TIR ya los lleva). Sin 12 meses de historial no hay realista ni Monte Carlo y el
+  escenario base de hitos, «¿Y si…?» y tabla pasa a ser el conservador. Cada tarjeta: valor final, aportado,
+  rendimiento y «neto si vendes» (impuesto del ahorro sobre valor − coste fiscal).
+- **Vista nominal / € de hoy** (`proy.vista`): toda la vista (tarjetas, gráficos, hitos, tabla) en la unidad elegida;
+  lo aportado en € de hoy se deflacta en su propio mes.
+- **Gráfico**: aportado, escenarios, metas del ámbito y, con «Ver cada producto» (`proy.verProductos`), una línea por
+  producto a su propia TIR con su parte del plan (no suman exactamente el realista).
+- **Hitos**: año de cada objetivo y de las 3 siguientes cifras redondas (con probabilidad Monte Carlo para objetivos),
+  cuándo la cartera gana al mes más de lo que aportas, renta mensual con la regla de FIRE (`state.fireRegla`) y, con
+  retirada, hasta cuándo dura el capital (y su probabilidad).
+- **¿Y si…?**: diferencia final con +100 €/mes, ±1 punto de rentabilidad y sin aportar el próximo año.
+- **Monte Carlo**: 2.000 trayectorias con media/volatilidad de la selección (`paramsMonteCarlo()`) y los mismos
+  flujos del plan; memoizado con todos sus parámetros.
+- **Año a año**: tabla plegable del escenario base.
 
 ## Sistema de objetivos
 
@@ -202,4 +219,4 @@ Modal accesible desde drawer → VISTAS → OBJETIVOS. Cada objetivo: `{ id, nom
 
 - `productoId === null` → objetivo de cartera total
 - Se muestra como panel "OBJETIVOS" en la tab correspondiente (Total o producto individual)
-- Las metas de cartera total aparecen también como líneas horizontales en el gráfico de proyección
+- Las metas del ámbito de Proyección aparecen como líneas horizontales en su gráfico y como hitos (año y probabilidad)

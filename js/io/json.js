@@ -1,3 +1,4 @@
+import { sanearProy } from "../calc.js";
 import { BENCHMARKS, COLORES, ETF_PROVIDERS } from "../config.js";
 import { _cryptoKey } from "../crypto.js";
 import { avisar, elegir } from "../dialog.js";
@@ -59,6 +60,7 @@ export function generarJSON() {
       regla: state.fireRegla,
       inflacion: state.inflacion,
     },
+    proyPrefs: state.proy,
     logros: state.logros || {},
     config: {
       etfProvider:      state.etfProvider || "twelvedata",
@@ -197,6 +199,9 @@ function importarJSON(texto) {
     };
   }
 
+  // Ajustes de Proyección (opcional). Los ids de productos que no existan se ignoran al proyectar.
+  const proyPrefs = raw.proyPrefs && typeof raw.proyPrefs === "object" ? sanearProy(raw.proyPrefs) : null;
+
   // Configuración (opcional)
   let config = null;
   if (raw.config && typeof raw.config === "object") {
@@ -216,7 +221,7 @@ function importarJSON(texto) {
     });
   }
 
-  return { productos, entradas, objetivos, firePrefs, config, logros, descartadas, duplicadas, objDescartados };
+  return { productos, entradas, objetivos, firePrefs, proyPrefs, config, logros, descartadas, duplicadas, objDescartados };
 }
 
 export function handleImportJSON(file) {
@@ -255,6 +260,7 @@ export function handleImportJSON(file) {
         if (data.firePrefs.regla != null) state.fireRegla = data.firePrefs.regla;
         if (data.firePrefs.inflacion != null) state.inflacion = data.firePrefs.inflacion;
       }
+      if (data.proyPrefs) state.proy = data.proyPrefs;
       state.logros = data.logros || {};
       state.tab = state.productos[0]?.id || "total";
     } else {

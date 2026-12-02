@@ -140,7 +140,9 @@ export function drawChartValor(filas, accent, fmtImporte = fmtE) {
           },
         }
       },
-      scales: gridConfig(fmtTickEUR),
+      // Como en Trade Republic: solo la línea, sin eje de importes ni rejilla
+      // (el valor de cada mes sale al tocar el gráfico)
+      scales: { ...gridConfig(fmtTickEUR), y: { display: false, grace: "4%" } },
     },
   });
 }

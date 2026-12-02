@@ -72,11 +72,19 @@ la app no funciona offline; si sobra uno inexistente, falla la instalación del 
   sin monoespaciada y sin letras espaciadas.
 - **Textos en minúscula con mayúscula inicial** ("Valor actual", no "VALOR ACTUAL"); las siglas se mantienen
   (TIR, ETF, FIRE…). `frase()` de `utils.js` convierte los títulos y botones de `dialog.js`.
-- Pocas cajas: secciones = `.panel` (sin fondo) + `.panel-title` (20 px); datos en filas `.dato` (etiqueta a la
-  izquierda, cifra a la derecha); tarjetas `.tarjeta`/`.kpi` solo para destacar; lo secundario en
-  `<details class="plegable">` (riesgo, fiscalidad y costes en Total/producto). Sin quitar información.
-- Color del producto solo en la pestaña activa (texto subrayado), la línea del gráfico, el botón principal y su
-  círculo de iniciales (`iniciales()`). Verde/rojo solo para ganancia/pérdida.
+- Pocas cajas: secciones = `.panel` (sin fondo) + `.panel-title` (22 px, negrita); datos en filas `.dato` (etiqueta
+  gris a la izquierda, cifra a la derecha) **sin líneas entre filas** (separa el espacio); tarjetas `.tarjeta`/`.kpi`/
+  `.hero-card` solo para destacar; lo secundario en `<details class="plegable">`, que es una tarjeta redondeada (riesgo,
+  fiscalidad y costes en Total/producto). Sin quitar información.
+- Superficies (v1.18): tarjetas `--panel` (#1A1A1C) sin borde y con `--radio` (20 px); hojas `--sheet`; chips y botones
+  de icono `--panel-b`; las líneas finas que quedan (tablas, filas de meses) con `--line`; campos rellenos (`--field`,
+  borde `--field-b` del mismo color en oscuro). Chips de selección: grises y, el elegido, blanco con texto negro.
+- Cabecera: las pestañas son títulos grandes en negrita (24 px) como «Cartera · Efectivo» de Trade Republic, la activa
+  en el color de acento y el resto en gris, sin subrayado; la marca «Mi Cartera» solo en pantallas anchas.
+- Barra inferior: cápsula flotante (`.bottom-nav`); lo que se coloca encima usa `--nav-ocupa` (alto + margen + zona segura).
+- Gráfico principal (`drawChartValor`): solo la línea, sin eje Y ni rejilla; «Este mes» y «Aportado» en `.hero-cards`.
+- Color del producto solo en la pestaña activa, la línea del gráfico, el botón principal y su círculo de iniciales
+  (`iniciales()`). Verde/rojo solo para ganancia/pérdida (en Posiciones, con ▲ / ▼).
 - Botones y zonas táctiles ≥ 44 px; botones principales en pastilla (`.save-btn`, `.btn-accion`).
 - **Tema claro**: el acento se oscurece hasta 4,5:1 sobre blanco (`acento()` en `render.js`, `oscurecerHasta()` en
   `utils.js`). En estilos en línea usar siempre `var(--accent)` o `getAccentColor()`, nunca el hex fijo del producto o de

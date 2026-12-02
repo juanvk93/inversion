@@ -137,12 +137,16 @@ export function renderTabActual() {
       <div class="hero-meta">${meta}</div>
       <div class="hero-valor">${fmtM(ultima.valor)}</div>
       <div class="hero-gan" style="color:${colorG(ultima.ganancia)}">${ultima.ganancia >= 0 ? "▲" : "▼"} ${fmtM(Math.abs(ultima.ganancia))} · ${pctTxt(ultima.rentPct)} <span class="hero-nota">desde el inicio</span></div>
-      <div class="hero-sub">
-        Este mes ${varMes != null ? `<b style="color:${colorG(varMes)}">${varMes >= 0 ? "+" : "−"}${fmtM(Math.abs(varMes))}</b>` : "<b>—</b>"}
-        · Aportado ${fmtM(ultima.acumAportado)}${tipHTML("Aportado", tipAportado)}
-      </div>
       ${comentariosHTML}
     </section>`;
+  // Tarjetas bajo el gráfico (como las de Trade Republic): resultado del mes y aportado
+  const tarjetasHTML = `
+    <div class="hero-cards">
+      <div class="hero-card"><span class="hc-l">Este mes</span>
+        <span class="hc-v" ${varMes != null ? `style="color:${colorG(varMes)}"` : ""}>${varMes != null ? `${varMes >= 0 ? "+" : "−"}${fmtM(Math.abs(varMes))}` : "—"}</span></div>
+      <div class="hero-card"><span class="hc-l">Aportado${tipHTML("Aportado", tipAportado)}</span>
+        <span class="hc-v">${fmtM(ultima.acumAportado)}</span></div>
+    </div>`;
 
   // ── Pendiente (Total): meses sin registrar → abre el Cierre de ese mes ──
   if (esTotal) {
@@ -173,6 +177,7 @@ export function renderTabActual() {
         ${PERIODOS.map(p => `<button class="${state.filtroPeriodo===p.id?"active":""}" data-period="${p.id}" ${state.filtroPeriodo===p.id ? 'aria-pressed="true"' : ""}>${p.l}</button>`).join("")}
       </div>
     </section>
+    ${tarjetasHTML}
     ${accionesHTML}`;
 
   // ── Posiciones (Total): una fila por producto con peso y rentabilidad ──
@@ -195,7 +200,7 @@ export function renderTabActual() {
             </span>
             <span class="pos-cifras">
               <span class="pos-valor">${tiene ? fmtE(valor) : "Sin entradas"}</span>
-              ${rent != null ? `<span class="pos-sub" style="color:${colorG(rent)}">${pctTxt(rent)}</span>` : ""}
+              ${rent != null ? `<span class="pos-sub pos-rent" style="color:${colorG(rent)}">${rent >= 0 ? "▲" : "▼"} ${fmt(Math.abs(rent))} %</span>` : ""}
             </span>
           </button>`).join("")}
       </div>
